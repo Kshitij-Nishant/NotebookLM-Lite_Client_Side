@@ -1,9 +1,160 @@
-import React from 'react'
+"use client";
 
-function ProjectsPage() {
-  return (
-    <div>This page shows all the projects with the associated logged in Users</div>
-  )
+import { useEffect, useState } from 'react';
+import { useAuth } from '@clerk/nextjs'; // gives access to JWT token, to make api calls to server and server can then authenticate the User
+import { useRouter } from 'next/navigation'; // This allows to programmatically change routes inside the Client's component
+
+import { ProjectsGrid } from '@/components/projects/ProjectsGrid'; // take in list of project and neatly display it in a very nice way
+import { CreateProjectModal } from '@/components/projects/CreateProjectModal';
+import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
+
+import toast from "react-hot-toast" // npm i react-hot-toast; Gives toast msg like "Project has been successfully created"
+// "toast" is a method which will invoke this component to toast a message, and not the actual component itself
+// The component will sit inside app/layout.tsx
+import { apiClient } from "@/lib/api";
+
+interface Project {
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  clerk_id: string;
 }
 
-export default ProjectsPage
+function ProjectsPage() {
+  // Data state
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // UI state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+
+  // Modal state
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+
+  const { getToken, userId } = useAuth();
+  const router = useRouter();
+
+  // Business logic functions
+
+  const loadProjects = async () => {
+    try {
+      setLoading(true);
+
+      const token = await getToken();
+
+      const result = await apiClient.get("/api/projects", token);
+
+      const { data } = result || {};
+
+      setProjects(data);
+    } catch (err) {
+      console.error("Error Loading Projects", err);
+      toast.error("Failed to create project");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCreateProject = async (name: string, description: string) => {
+    try {
+      setError(null);
+      setIsCreating(true);
+
+      const token = await getToken();
+
+      const result = await apiClient.post(
+        "/api/projects",
+        {
+          name,
+          description,
+        },
+        token
+      );
+
+      const savedProject = result?.data || {};
+      setProjects((prev) => [savedProject, ...prev]);
+
+      setShowCreateModal(false);
+      toast.success("Project created successfully!");
+    } catch (err) {
+      toast.error("Failed to create project");
+      console.error("Failed to create project", err);
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    try {
+      setError(null);
+      const token = await getToken();
+
+      await apiClient.delete(`/api/projects/${projectId}`, token);
+
+      setProjects((prev) => prev.filter((project) => project.id !== projectId));
+
+      toast.success("Project deleted successfully!");
+    } catch (err) {
+      toast.error("Failed to delete project");
+      console.error("Failed to delete project", err);
+    }
+  };
+
+  const handleProjectClick = (projectId: string) => {
+    router.push(`/projects/${projectId}`);
+  };
+
+  const handleOpenModal = () => {
+    setShowCreateModal(true);
+  };
+
+  const handleCloseModal = () => {
+    setShowCreateModal(false);
+  };
+
+  useEffect(() => {
+    if (userId) {
+      loadProjects();
+    }
+  }, [userId]);
+
+  const filteredProjects = projects.filter(
+    (project) =>
+      project.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      project.description.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  if (loading) {
+    return <LoadingSpinner message="Loading projects..." />;
+  }
+
+  return (
+    <div>
+      <ProjectsGrid
+        projects={filteredProjects}
+        loading={loading}
+        error={error}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        onProjectClick={handleProjectClick}
+        onCreateProject={handleOpenModal}
+        onDeleteProject={handleDeleteProject}
+      />
+
+      <CreateProjectModal
+        isOpen={showCreateModal}
+        onClose={handleCloseModal}
+        onCreateProject={handleCreateProject}
+        isLoading={isCreating}
+      />
+    </div>
+  );
+}
+
+export default ProjectsPage;
